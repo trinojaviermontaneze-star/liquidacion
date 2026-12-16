@@ -1,8 +1,5 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
-<!-- This site is hosted on Netlify. Anyone can build and deploy a site
-     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=cd41197c-3636-4624-84e7-097175323937
-     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Taxi Control · Prototipo liquidación del chofer</title>
 <style>
@@ -96,6 +93,7 @@ h1{background:#1d3a5f;color:#fff;font-size:26px;margin:8px 0 14px;padding:14px;b
 .fotobar b{font-size:16px}
 .fotobar button{border:2px solid #1d3a5f;background:#fff;color:#1d3a5f;border-radius:10px;font-size:15px;font-weight:700;padding:8px 12px;font-family:inherit}
 .chequeo{border-radius:12px;padding:12px;margin:6px 0 10px;font-size:17px;background:#eef2f9;border:2px solid #1d3a5f;color:#1d3a5f}
+.chequeo.ok{background:#eaf6ec;border-color:#2a7f3e;color:#1c5a2b}
 .chequeo .ctit{font-weight:800;font-size:19px;margin-bottom:4px}
 .chequeo .cdet{font-size:16px;margin-top:2px}
 .prueba{border:2px dashed #777;border-radius:12px;padding:10px;margin:16px 0 6px;background:#f2f2f2}
@@ -167,7 +165,7 @@ h1{background:#1d3a5f;color:#fff;font-size:26px;margin:8px 0 14px;padding:14px;b
  <div class="field big" id="rBruto"><input id="gross" inputmode="decimal" placeholder="0" aria-label="Recaudación bruta"></div>
 
  <div class="chequeo hide" id="chequeo">
-  <div class="ctit">Sin verificación</div>
+  <div class="ctit" id="cTit">Sin verificación</div>
   <div class="cdet" id="cDet1"></div>
   <div class="cdet" id="cDet2"></div>
   <div class="cdet" id="cDet3"></div>
@@ -320,7 +318,7 @@ function wipe(){
 $('wipeTop').onclick=wipe;$('wipeEnd').onclick=wipe;
 
 // ===== Pantalla inicial, lectura simulada y control de la placa =====
-let modo='',conFoto=false,DEMO=null;
+let modo='',conFoto=false,DEMO=null,cruceLeido=null,placaLeida=false;
 const MUESTRA={
  con:{fecha:'2026-12-15',ticket:'9647',bruto:'7851,20',turno:'Día',
    lineas:['TAXIMETRO','CIERRE DE TURNO','N. Serie 0233021','TAXI STX2572','VEHICULOS','15/12/26 19:17','Ticket apro. 9647','Parc. 7851,20']},
@@ -401,7 +399,7 @@ function irLeyendo(){
   setTimeout(()=>{
    $('leyendo').classList.add('hide');
    abrirForm(s);
-   if(s){ajustarLeidos(s);return}
+   if(s){ajustarLeidos(s);cruceLeido=s.cruce||null;chequeo();return}
    $('aviso').classList.remove('hide');
    $('aviso').innerHTML='No pudimos leer el ticket.<br><small>'+(err||'')+' Cargá los datos a mano: la placa, el móvil y el chofer.</small>';
   },260);
@@ -427,7 +425,7 @@ function notaPlaca(tipo,texto,acciones){
  n.innerHTML=html;n.classList.remove('hide');
  if(acciones){
   if($('npFoto'))$('npFoto').onclick=()=>{DEMO=null;$('photo').click()};
-  $('npMano').onclick=()=>{$('fPlaca').value='';fclass('rPlaca');tag('rPlaca','a mano');
+  $('npMano').onclick=()=>{placaLeida=false;$('fPlaca').value='';fclass('rPlaca');tag('rPlaca','a mano');
    notaPlaca('ok','Escribí la placa tal como está en el ticket: STX + 4 números.');$('fPlaca').focus()};
  }
 }
@@ -436,15 +434,16 @@ function revisarPlaca(){
  const manual=(modo==='manual');
  if(!v){fclass('rPlaca');tag('rPlaca',manual?null:'a mano');$('notaPlaca').classList.add('hide');return}
  if(/^[A-Z]{3}\d{4}$/.test(v)){
-  fclass('rPlaca','ok');tag('rPlaca',manual?null:'leído','ok');
+  fclass('rPlaca','ok');tag('rPlaca',manual?null:(placaLeida?'leído':'a mano'),placaLeida?'ok':'');
   notaPlaca('ok','✔ «'+v+'» tiene el formato de placa (STX + 4 números).');
  }else{
   fclass('rPlaca','error');tag('rPlaca',manual?null:'revisala','error');
   notaPlaca('mal','⚠ La placa no tiene el formato esperado (STX + 4 números).<br>Quedó «'+v+'»: puede ser un error de lectura o un tipeo.',true);
  }
+ chequeo();
 }
 function limpiarForm(){
- ['rFecha','rTicket','rBruto','rPlaca'].forEach(i=>{fclass(i);tag(i,null)});
+ ['rFecha','rTicket','rBruto','rPlaca'].forEach(i=>{fclass(i);tag(i,null)});placaLeida=false;
  $('fFecha').value=today();$('fTicket').value='';$('gross').value='';$('fPlaca').value='';
  $('notaPlaca').classList.add('hide');$('aviso').classList.add('hide');$('chequeo').classList.add('hide');
 }
@@ -469,8 +468,8 @@ function abrirForm(s){
  $('gross').value=s.bruto;fclass('rBruto','leido');tag('rBruto','leído','leido');
  if(s.turno){turno=s.turno;document.querySelectorAll('#tTurno button').forEach(x=>x.className=x.dataset.t===s.turno?'on':'')}
  const p=detectarPlaca(s.lineas);
- if(p){$('fPlaca').value=p;revisarPlaca()}
- else{$('fPlaca').value='';fclass('rPlaca');tag('rPlaca','a mano');
+ if(p){placaLeida=true;$('fPlaca').value=p;revisarPlaca()}
+ else{placaLeida=false;$('fPlaca').value='';fclass('rPlaca');tag('rPlaca','a mano');
   notaPlaca('ok','Este ticket no imprime la placa: escribila vos, tal como está en el auto. Son STX + 4 números.')}
 }
 function formManual(){
@@ -480,23 +479,44 @@ function formManual(){
  tag('rPlaca',null);tag('rFecha',null);tag('rTicket',null);tag('rBruto',null);
 }
 function chequeo(){
- const c=$('chequeo');
+ const c=$('chequeo'),t=$('cTit');
  const g=($('gross').value||'').trim();
- const mv=($('fMovil').value||'').trim(),pl=($('fPlaca').value||'').trim();
- if(!g&&!mv&&!pl){c.classList.add('hide');return}
- c.classList.remove('hide');
- $('cDet1').textContent=modo==='manual'
-  ?'Estos números los escribiste vos: no hay ticket contra qué compararlos.'
-  :'Los datos salieron de una lectura simulada. Este prototipo no compara los números contra el ticket: los revisás vos.';
- const par=[mv?'Móvil '+mv:'',pl?pl:''].filter(Boolean).join(' · ');
- $('cDet2').innerHTML=par?'<b>'+par+'</b>':'<b>Todavía sin móvil ni placa</b>';
+ const mv=($('fMovil').value||'').trim(),ch=($('fChofer').value||'').trim(),pl=($('fPlaca').value||'').trim();
+ const tk=($('fTicket').value||'').trim();
  const turno=(document.querySelector('#tTurno button.on')||{}).textContent||'';
  const fv=$('fFecha').value;
- const f=fv?dmy(new Date(fv+'T12:00:00')):'sin fecha';
- $('cDet3').textContent=f+' · '+turno+' · ticket '+(($('fTicket').value||'').trim()||'s/n')+' · $'+(g||'0');
+ const f=fv?dmy(new Date(fv+'T12:00:00')):'';
+ if(!g&&!mv&&!pl&&!ch){c.classList.add('hide');return}
+ c.classList.remove('hide');
+ const leidoTag=id=>{const e=document.querySelector('#'+id+' .tag');return !!(e&&(e.classList.contains('leido')||e.classList.contains('ok')))};
+ const delTicket=modo==='leido';
+ // veredicto
+ let verde=false,titulo='',texto='';
+ if(modo==='manual'){titulo='Cargado a mano';texto='Estos números los escribiste vos: no hay ticket contra qué compararlos.'}
+ else if(modo==='vacio'){titulo='Cargado a mano';texto='No pudimos leer el ticket: estos datos los cargaste a mano.'}
+ else if(cruceLeido&&cruceLeido.ok&&cruceLeido.fuerte){verde=true;titulo='Números verificados';texto='Cierran contra el ticket: '+(cruceLeido.detalle||'las líneas suman el total impreso')+'.'}
+ else {titulo='Sin verificación';texto='El importe hay que mirarlo contra el papel: este ticket no tiene dos líneas que tengan que sumar el total impreso.'}
+ c.className='chequeo'+(verde?' ok':'');
+ t.textContent=titulo;
+ $('cDet1').textContent=texto;
+ // lo que salió del ticket
+ const del=[];
+ if(pl&&delTicket&&leidoTag('rPlaca'))del.push('placa '+pl);
+ if(g&&delTicket)del.push('$ '+g);
+ if(tk&&delTicket&&leidoTag('rTicket'))del.push('ticket '+tk);
+ if(f&&delTicket&&leidoTag('rFecha'))del.push(f);
+ $('cDet2').innerHTML=del.length?'<b>Del ticket:</b> '+del.join(' · '):'<b>Sin lectura del ticket.</b>';
+ // lo que escribió el chofer
+ const vos=[];
+ if(pl&&!(delTicket&&leidoTag('rPlaca')))vos.push('placa '+pl);
+ if(mv)vos.push('móvil '+mv);
+ if(ch)vos.push('chofer '+ch);
+ if(turno)vos.push('turno '+turno);
+ if(f&&!(delTicket&&leidoTag('rFecha')))vos.push(f);
+ $('cDet3').innerHTML=vos.length?'<b>Escrito por vos:</b> '+vos.join(' · '):'';
 }
 ['fMovil','fPlaca','fTicket','gross','fFecha'].forEach(i=>$(i).addEventListener('input',chequeo));
-$('fPlaca').addEventListener('input',()=>{const v=($('fPlaca').value||'').trim();if(v.length>=5)revisarPlaca()});
+$('fPlaca').addEventListener('input',()=>{placaLeida=false;const v=($('fPlaca').value||'').trim();if(v.length>=5)revisarPlaca()});
 document.querySelectorAll('#tTurno button').forEach(b=>b.addEventListener('click',chequeo));
 $('oFoto').onclick=()=>{DEMO=null;$('photo').click()};
 $('oGal').onclick=()=>{DEMO=null;$('gal').click()};
@@ -625,4 +645,3 @@ function genPDF(){
 
 render();pantalla('s0');
 </script></body></html>
-<script async src="/.netlify/scripts/hud?variant=public" data-nf-variant="public" data-netlify-site-id="cd41197c-3636-4624-84e7-097175323937" data-app-host="app.netlify.com" data-account-tier="free"></script>
