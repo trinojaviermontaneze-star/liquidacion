@@ -195,6 +195,7 @@ h1{background:#1d3a5f;color:#fff;font-size:26px;margin:8px 0 14px;padding:14px;b
 <section id="s3" class="hide">
  <div class="step">PASO 3 DE 3</div>
  <div class="lbl">Resultado del día</div>
+ <div class="note" id="notaRedondeo">Las cifras grandes van redondeadas al peso: los 50 centésimos o más suben a la unidad. Las cuentas en chico van con centésimos.</div>
  <div class="res r1"><h2>1 · Recaudación ajustada</h2><div class="big" id="r1"></div><p id="r1t"></p></div>
  <div class="res r2"><h2>2 · Efectivo que entrego al patrón</h2><div class="big" id="r2"></div><p id="r2t"></p><p id="r2s" class="hide" style="font-weight:800;color:#b3241c;font-size:20px;margin-top:6px"></p></div>
  <div class="res r3"><h2>3 · Lo que me toca (referencia)</h2><div class="big" id="r3"></div><p id="r3t"></p></div>
@@ -209,6 +210,10 @@ h1{background:#1d3a5f;color:#fff;font-size:26px;margin:8px 0 14px;padding:14px;b
 const $=id=>document.getElementById(id);
 const fmt=n=>n.toLocaleString('es-UY',{minimumFractionDigits:Number.isInteger(Math.round(n*100)/100)&&Math.round(n*100)%100===0?0:2,maximumFractionDigits:2});
 const money=n=>'$ '+fmt(Math.round(n*100)/100);
+// redondeo al peso: medio para arriba (0,50 sube)
+const red=n=>Math.floor(Math.round(n*1e10)/1e10+0.5);
+const moneyRed=n=>money(red(n));
+const conCentavos=n=>red(n)!==Math.round(n*100)/100;
 const num=s=>{s=String(s).trim().replace(/\s/g,'');if(s.includes(',')){s=s.replace(/\./g,'').replace(',','.')}const v=parseFloat(s);return isNaN(v)?0:v};
 const TYPES={
  pos:{name:'Tarjeta POS',kind:'pay'},vales:{name:'Vales',kind:'pay'},mp:{name:'Mercado Pago',kind:'pay',op:true},
@@ -239,9 +244,10 @@ function calc(){
  let entrego,saldo=0;
  if(!hoy){entrego=Math.max(0,cash)}
  else{entrego=Math.max(0,cash-net);saldo=Math.max(0,net-cash)}
- $('r1').textContent=money(base);
- $('r1t').textContent=`Reloj ${fmt(g)}${items.some(i=>TYPES[i.t].kind==='base'||TYPES[i.t].kind==='gasto')?', menos falsa bandera, relevo y gastos':''}${items.some(i=>TYPES[i.t].kind==='plus')?', más la diferencia de los viajes fuera de Montevideo':''}.`;
- $('r2').textContent=money(entrego);
+ $('r1').textContent=moneyRed(base);
+ const gTxt=fmt(red(g))+(conCentavos(g)?' (ticket '+fmt(g)+')':'');
+ $('r1t').textContent=`Reloj ${gTxt}${items.some(i=>TYPES[i.t].kind==='base'||TYPES[i.t].kind==='gasto')?', menos falsa bandera, relevo y gastos':''}${items.some(i=>TYPES[i.t].kind==='plus')?', más la diferencia de los viajes fuera de Montevideo':''}.`;
+ $('r2').textContent=moneyRed(entrego);
  if(!hoy){
   $('r2t').textContent=`Efectivo en mano: ${fmt(cash)} (recaudación ajustada ${fmt(base)} − tarjeta, vales y Mercado Pago ${fmt(pay)}). Se entrega completo al patrón.`;
   $('r2s').classList.add('hide');
@@ -250,7 +256,7 @@ function calc(){
   if(saldo>0){$('r2s').textContent=`Saldo a favor del chofer: $ −${fmt(saldo)} (no se guarda ni se aplica mañana: anótelo aparte).`;$('r2s').classList.remove('hide')}
   else{$('r2s').classList.add('hide')}
  }
- Object.assign(LAST,{entrego,saldo,share,apor,net});$('r3').textContent=money(net);
+ Object.assign(LAST,{entrego,saldo,share,apor,net});$('r3').textContent=moneyRed(net);
  $('r3t').textContent=`${fmt(pct)} % = ${fmt(share)} − aportes ${fmt(apor)} (${fmt(ap)} %)`;
 }
 function pantalla(id){
@@ -593,7 +599,8 @@ function makePDF(d){
  wrap('Porcentajes de ejemplo, sin verificar. Si en el día hubiera un saldo a favor del chofer, aparecería arriba con su monto; en esta versión de prueba el saldo no se guarda ni se aplica al día siguiente (hay que anotarlo aparte).',W-4,8.5).forEach(l=>{text(l,L+2,y+8,8.5,GRAY);y+=11});
  y+=6;line(L,y,R,y,LINE,0.8);y+=12;
  wrap('Aviso: este comprobante lo genera un prototipo en prueba. Los valores son un cálculo de referencia entre chofer y patrón; no constituyen recibo legal, factura ni prueba de acuerdo. Verificar siempre contra la planilla o el sistema real antes de usarlo.',W-4,8.5).forEach(l=>{text(l,L+2,y,8.5,RED);y+=11});
- text('Taxi Control · prototipo de liquidación del chofer',L,PH-36,8.5,'#777777');
+ text('Cifras grandes redondeadas al peso; el detalle va con centésimos.',L+W/2,PH-36,7.5,GRAY,{al:'c'});
+ text('Taxi Control · prototipo',L,PH-36,8.5,'#777777');
  text('Página 1 de 1',R,PH-36,8.5,'#777777',{al:'r'});
  // marca de agua
  const wm='PROTOTIPO',ws=72,wwid=sw(wm,ws,1),a=35*Math.PI/180;
@@ -619,7 +626,7 @@ function dmy(dt){return String(dt.getDate()).padStart(2,'0')+'/'+String(dt.getMo
 function genPDF(){
  calc();const r=LAST;const now=new Date();
  const fv=$('fFecha').value;let fecha=fv?dmy(new Date(fv+'T12:00:00')):'';
- const rows=[['Recaudación bruta (reloj)','según ticket del taxímetro',money(r.g)]];
+ const rows=[['Recaudación bruta (reloj)','según ticket del taxímetro'+(conCentavos(r.g)?' ('+fmt(r.g)+')':''),moneyRed(r.g)]];
  const pays=[];
  items.forEach(it=>{const T=TYPES[it.t];
   if(T.kind==='pay'){pays.push([T.name,it.op?'op. nº '+it.op:'',money(it.a)])}
@@ -628,11 +635,11 @@ function genPDF(){
  const d={generado:dmy(now)+' · '+String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0'),
   fecha,movil:$('fMovil').value.trim(),chofer:$('fChofer').value.trim(),turno:turno,
   placa:$('fPlaca').value.trim(),ticket:$('fTicket').value.trim(),
-  rows,pays,base:money(r.base),pay:money(r.pay),entrego:money(r.entrego),
+  rows,pays,base:moneyRed(r.base),pay:money(r.pay),entrego:moneyRed(r.entrego),
   entregoTxt:hoy?`Me quedo con mi parte ya con aportes descontados (${money(r.net)}) y entrego el resto. Efectivo en mano ${money(r.cash)} (recaudación ajustada ${money(r.base)} − tarjeta, vales y Mercado Pago ${money(r.pay)}).`
    :`Recaudación ajustada ${money(r.base)} − tarjeta, vales y Mercado Pago ${money(r.pay)}. Se entrega completo al patrón.`,
   saldoTxt:hoy&&r.saldo>0?`Saldo a favor del chofer: ${money(r.saldo)}. No se guarda ni pasa a mañana: anótelo aparte.`:'',
-  tag:hoy?'SE DESCUENTA HOY':'SOLO REFERENCIA',net:money(r.net),
+  tag:hoy?'SE DESCUENTA HOY':'SOLO REFERENCIA',net:moneyRed(r.net),
   netTxt:`${fmt(r.pct)} % de ${money(r.base)} = ${money(r.share)} − aportes ${money(r.apor)} (${fmt(r.ap)} %).`+(hoy?' Los aportes se descontaron hoy.':' Hoy NO se descontó: entrego todo el efectivo.'),
   aps:r.aps.map(a=>[a[0],fmt(a[1])+' %',money(r.share*a[1]/100)]),apTot:money(r.apor)};
  const blob=makePDF(d);
