@@ -241,23 +241,23 @@ function render(){
 }
 function calc(){
  const g=num($('gross').value);let pay=0,base=g,gasto=0;
- items.forEach(it=>{const k=TYPES[it.t].kind;if(k==='pay')pay+=it.a;else if(k==='base')base-=it.a;else if(k==='gasto'){base-=it.a;gasto+=it.a}else if(k==='plus')base+=it.a});
+ items.forEach(it=>{const k=TYPES[it.t].kind;if(k==='pay')pay+=it.a;else if(k==='base')base-=it.a;else if(k==='gasto'){gasto+=it.a}else if(k==='plus')base+=it.a});
  const pct=num($('pct').value);
  const ap=[...document.querySelectorAll('.ap')].reduce((s,e)=>s+num(e.value),0);
- const cash=base-pay;window.LAST={g,base,pay,cash,pct,ap,aps:[['Aporte jubilatorio',num($('a1').value)],['FONASA',num($('a2').value)],['FRL',num($('a3').value)]]};
+ const cash=base-pay-gasto;window.LAST={g,base,pay,cash,gasto,pct,ap,aps:[['Aporte jubilatorio',num($('a1').value)],['FONASA',num($('a2').value)],['FRL',num($('a3').value)]]};
  const share=base*pct/100, apor=share*ap/100, net=share-apor;
  let entrego,saldo=0;
  if(!hoy){entrego=Math.max(0,cash)}
  else{entrego=Math.max(0,cash-net);saldo=Math.max(0,net-cash)}
  $('r1').textContent=moneyRed(base);
  const gTxt=fmt(red(g))+(conCentavos(g)?' (ticket '+fmt(g)+')':'');
- $('r1t').textContent=`Reloj ${gTxt}${items.some(i=>TYPES[i.t].kind==='base'||TYPES[i.t].kind==='gasto')?', menos falsa bandera, relevo y gastos':''}${items.some(i=>TYPES[i.t].kind==='plus')?', más la diferencia de los viajes fuera de Montevideo':''}.`;
+ $('r1t').textContent=`Reloj ${gTxt}${items.some(i=>TYPES[i.t].kind==='base')?', menos falsa bandera y relevo':''}${items.some(i=>TYPES[i.t].kind==='plus')?', más la diferencia de los viajes fuera de Montevideo':''}.`;
  $('r2').textContent=moneyRed(entrego);
  if(!hoy){
-  $('r2t').textContent=`Efectivo en mano: ${fmt(cash)} (recaudación ajustada ${fmt(base)} − tarjeta, vales y Mercado Pago ${fmt(pay)}). Se entrega completo al patrón.`;
+  $('r2t').textContent=`Efectivo en mano: ${fmt(cash)} (recaudación ajustada ${fmt(base)} − tarjeta, vales y Mercado Pago ${fmt(pay)}${gasto?` − gastos ${fmt(gasto)}`:''}). Se entrega completo al patrón.`;
   $('r2s').classList.add('hide');
  }else{
-  $('r2t').textContent=`Me quedo con mi parte ya con aportes descontados (${fmt(net)}) y entrego el resto del efectivo. Efectivo en mano: ${fmt(cash)} (recaudación ajustada ${fmt(base)} − tarjeta, vales y Mercado Pago ${fmt(pay)}).`;
+  $('r2t').textContent=`Me quedo con mi parte ya con aportes descontados (${fmt(net)}) y entrego el resto del efectivo. Efectivo en mano: ${fmt(cash)} (recaudación ajustada ${fmt(base)} − tarjeta, vales y Mercado Pago ${fmt(pay)}${gasto?` − gastos ${fmt(gasto)}`:''}).`;
   if(saldo>0){$('r2s').textContent=`Saldo a favor del chofer: $ −${fmt(saldo)} (no se guarda ni se aplica mañana: anótelo aparte).`;$('r2s').classList.remove('hide')}
   else{$('r2s').classList.add('hide')}
  }
@@ -634,44 +634,59 @@ function makePDF(d){
  text('CÁLCULO DE REFERENCIA — NO ES DOCUMENTO LEGAL NI PRUEBA DE ACUERDO',L+W/2,111,10.5,'#ffffff',{b:1,al:'c'});
  text('Prototipo de prueba: este PDF no se guarda ni se envía a nadie.',L+W/2,124,8.5,'#ffffff',{al:'c'});
  // datos
- let y=142;const cw=[90,170,80,175],rh=24;
- const info=[['Fecha',d.fecha,'Móvil',d.movil],['Placa',d.placa,'Ticket',d.ticket],['Chofer',d.chofer,'Turno',d.turno]];
- info.forEach((r,i)=>{let x=L;r.forEach((v,j)=>{const lab=j%2===0;rect(x,y+i*rh,cw[j],rh,lab?LB:'#ffffff','#9fb0cc',0.6);
+ let y=142;
+ // La página tiene que entrar en una sola hoja: se prueba de la letra más cómoda
+ // a la más chica y se queda con la primera que entra con los renglones de hoy.
+ const nL=Math.max(wrap(d.entregoTxt,240,8.5).length+(d.saldoTxt?2:0),wrap(d.netTxt,241,8.5).length);
+ const bhTexto=68+11*nL+10;
+ const presets=[[17,118,19],[15,112,18],[14,108,18],[13,104,17],[12,98,16],[11,92,15]];
+ const snap=ops.length;let RH=11,bh=92,barH=15,gap=8;
+ for(let k=0;k<presets.length;k++){
+  RH=presets[k][0];bh=Math.max(presets[k][1],bhTexto);barH=presets[k][2];gap=8;y=142;ops.length=snap;
+  const cw=[90,170,80,175],rh=20;
+  const info=[['Fecha',d.fecha,'Móvil',d.movil],['Placa',d.placa,'Ticket',d.ticket],['Chofer',d.chofer,'Turno',d.turno]];
+  info.forEach((r,i)=>{let x=L;r.forEach((v,j)=>{const lab=j%2===0;rect(x,y+i*rh,cw[j],rh,lab?LB:'#ffffff','#9fb0cc',0.6);
   const t=v||'(sin completar)';text(fit(t,cw[j]-12,10.5,lab),x+6,y+i*rh+16,10.5,lab?NAVY:(v?BLK:'#999999'),{b:lab});x+=cw[j]})});
- y+=rh*3+10;
- const n=d.rows.length+d.pays.length;const RH=n>12?14:17;
- const bar=(t)=>{rect(L,y,W,19,NAVY);text(t,L+6,y+13.5,11,'#ffffff',{b:1});y+=19};
- const hdr=(a,b,c)=>{rect(L,y,W,RH,'#f0f0f0');text(a,L+6,y+RH-5,8.5,GRAY,{b:1});text(b,L+215,y+RH-5,8.5,GRAY,{b:1});text(c,R-8,y+RH-5,8.5,GRAY,{b:1,al:'r'});y+=RH};
- const rowf=(a,b,c,color)=>{text(fit(a,205,10.5),L+6,y+RH-5,10.5,color||BLK);if(b)text(fit(b,200,8.5),L+215,y+RH-5.5,8.5,GRAY);text(c,R-8,y+RH-5,10.5,color||BLK,{al:'r'});line(L,y+RH,R,y+RH,LINE,0.5);y+=RH};
- const tot=(a,c)=>{line(L,y,R,y,NAVY,1.2);rect(L,y,W,20,LB);text(a,L+6,y+14,11,BLK,{b:1});text(c,R-8,y+14,11,BLK,{b:1,al:'r'});y+=20};
- bar('1 · Recaudación');hdr('Concepto','Detalle','Monto');
- d.rows.forEach(r=>rowf(r[0],r[1],r[2],r[3]));tot('RECAUDACIÓN AJUSTADA',d.base);
- y+=10;
- bar('2 · Cobros que no fueron en efectivo');hdr('Medio','Detalle','Monto');
- if(!d.pays.length){rowf('Sin cobros con tarjeta, vales ni Mercado Pago','', '$ 0')}
- d.pays.forEach(r=>rowf(r[0],r[1],r[2]));tot('TOTAL TARJETA / VALES / MERCADO PAGO',d.pay);
- y+=12;
- // cajas
- const bw1=252,bw2=253,bh=118;
- rect(L,y,bw1,bh,'#e0f3e2',GRN,1.2);
- text('EFECTIVO QUE ENTREGO AL PATRÓN',L+bw1/2,y+18,10.5,'#222222',{b:1,al:'c'});
- text(d.entrego,L+bw1/2,y+52,28,GRN,{b:1,al:'c'});
- let ty=y+68;wrap(d.entregoTxt,bw1-20,8.5).forEach(l=>{text(l,L+bw1/2,ty,8.5,'#222222',{al:'c'});ty+=11});
- if(d.saldoTxt){wrap(d.saldoTxt,bw1-20,8.5,1).forEach(l=>{text(l,L+bw1/2,ty+2,8.5,RED,{b:1,al:'c'});ty+=11})}
- const x2=L+bw1+10;
- rect(x2,y,bw2,bh,'#fff4d6','#b08400',1.2);
- text('LO QUE ME TOCA',x2+bw2/2-50,y+18,10.5,'#222222',{b:1,al:'c'});
- const tag=d.tag;const tw=sw(tag,7.5,1)+12;rect(x2+bw2/2+2,y+7,tw,15,'#b08400');text(tag,x2+bw2/2+2+tw/2,y+17.5,7.5,'#ffffff',{b:1,al:'c'});
- text(d.net,x2+bw2/2,y+52,28,'#6b4e00',{b:1,al:'c'});
- ty=y+68;wrap(d.netTxt,bw2-20,8.5).forEach(l=>{text(l,x2+bw2/2,ty,8.5,'#222222',{al:'c'});ty+=11});
- y+=bh+12;
- bar('3 · Detalle de aportes (referencia)');
- rect(L,y,W,RH,'#f0f0f0');text('Aporte',L+6,y+RH-5,8.5,GRAY,{b:1});text('% sobre mi parte',L+215,y+RH-5,8.5,GRAY,{b:1});text('Monto',R-8,y+RH-5,8.5,GRAY,{b:1,al:'r'});y+=RH;
- d.aps.forEach(a=>rowf(a[0],a[1],a[2]));tot('TOTAL APORTES',d.apTot);
- y+=8;
- wrap('Porcentajes de ejemplo, sin verificar. Si en el día hubiera un saldo a favor del chofer, aparecería arriba con su monto; en esta versión de prueba el saldo no se guarda ni se aplica al día siguiente (hay que anotarlo aparte).',W-4,8.5).forEach(l=>{text(l,L+2,y+8,8.5,GRAY);y+=11});
- y+=6;line(L,y,R,y,LINE,0.8);y+=12;
- wrap('Aviso: este comprobante lo genera un prototipo en prueba. Los valores son un cálculo de referencia entre chofer y patrón; no constituyen recibo legal, factura ni prueba de acuerdo. Verificar siempre contra la planilla o el sistema real antes de usarlo.',W-4,8.5).forEach(l=>{text(l,L+2,y,8.5,RED);y+=11});
+  y+=rh*3+10;
+   const bar=(t)=>{rect(L,y,W,barH,NAVY);text(t,L+6,y+barH-5.5,11,'#ffffff',{b:1});y+=barH};
+   const hdr=(a,b,c)=>{rect(L,y,W,RH,'#f0f0f0');text(a,L+6,y+RH-5,8.5,GRAY,{b:1});text(b,L+215,y+RH-5,8.5,GRAY,{b:1});text(c,R-8,y+RH-5,8.5,GRAY,{b:1,al:'r'});y+=RH};
+   const rowf=(a,b,c,color)=>{text(fit(a,205,10.5),L+6,y+RH-5,10.5,color||BLK);if(b)text(fit(b,200,8.5),L+215,y+RH-5.5,8.5,GRAY);text(c,R-8,y+RH-5,10.5,color||BLK,{al:'r'});line(L,y+RH,R,y+RH,LINE,0.5);y+=RH};
+   const tot=(a,c)=>{line(L,y,R,y,NAVY,1.2);rect(L,y,W,20,LB);text(a,L+6,y+14,11,BLK,{b:1});text(c,R-8,y+14,11,BLK,{b:1,al:'r'});y+=20};
+   bar('1 · Recaudación');hdr('Concepto','Detalle','Monto');
+   d.rows.forEach(r=>rowf(r[0],r[1],r[2],r[3]));tot('RECAUDACIÓN AJUSTADA',d.base);
+   y+=gap;
+   bar('2 · Cobros que no fueron en efectivo');hdr('Medio','Detalle','Monto');
+   if(!d.pays.length){rowf('Sin cobros con tarjeta, vales ni Mercado Pago','', '$ 0')}
+   d.pays.forEach(r=>rowf(r[0],r[1],r[2]));tot('TOTAL TARJETA / VALES / MERCADO PAGO',d.pay);
+   y+=gap;
+   bar('3 · Gastos pagados de la recaudación');hdr('Concepto','Detalle','Monto');
+   if(!d.gastos.length){rowf('Sin gastos','', '$ 0')}
+   d.gastos.forEach(r=>rowf(r[0],r[1],'− '+r[2],'#b3241c'));tot('TOTAL GASTOS',d.gasto);
+   y+=gap+2;
+   // cajas
+   const bw1=252,bw2=253;
+   rect(L,y,bw1,bh,'#e0f3e2',GRN,1.2);
+   text('EFECTIVO QUE ENTREGO AL PATRÓN',L+bw1/2,y+18,10.5,'#222222',{b:1,al:'c'});
+   text(d.entrego,L+bw1/2,y+52,28,GRN,{b:1,al:'c'});
+   let ty=y+68;wrap(d.entregoTxt,bw1-12,8.5).forEach(l=>{text(l,L+bw1/2,ty,8.5,'#222222',{al:'c'});ty+=11});
+   if(d.saldoTxt){wrap(d.saldoTxt,bw1-20,8.5,1).forEach(l=>{text(l,L+bw1/2,ty+2,8.5,RED,{b:1,al:'c'});ty+=11})}
+   const x2=L+bw1+10;
+   rect(x2,y,bw2,bh,'#fff4d6','#b08400',1.2);
+   text('LO QUE ME TOCA',x2+bw2/2-50,y+18,10.5,'#222222',{b:1,al:'c'});
+   const tag=d.tag;const tw=sw(tag,7.5,1)+12;rect(x2+bw2/2+2,y+7,tw,15,'#b08400');text(tag,x2+bw2/2+2+tw/2,y+17.5,7.5,'#ffffff',{b:1,al:'c'});
+   text(d.net,x2+bw2/2,y+52,28,'#6b4e00',{b:1,al:'c'});
+   ty=y+68;wrap(d.netTxt,bw2-12,8.5).forEach(l=>{text(l,x2+bw2/2,ty,8.5,'#222222',{al:'c'});ty+=11});
+   y+=bh+12;
+   bar('4 · Detalle de aportes (referencia)');
+   rect(L,y,W,RH,'#f0f0f0');text('Aporte',L+6,y+RH-5,8.5,GRAY,{b:1});text('% sobre mi parte',L+215,y+RH-5,8.5,GRAY,{b:1});text('Monto',R-8,y+RH-5,8.5,GRAY,{b:1,al:'r'});y+=RH;
+   d.aps.forEach(a=>rowf(a[0],a[1],a[2]));tot('TOTAL APORTES',d.apTot);
+   y+=8;
+   wrap('Porcentajes de ejemplo, sin verificar. Si en el día hubiera un saldo a favor del chofer, aparecería arriba con su monto; en esta versión de prueba el saldo no se guarda ni se aplica al día siguiente (hay que anotarlo aparte).',W-4,8).forEach(l=>{text(l,L+2,y+8,8,GRAY);y+=10});
+   y+=6;line(L,y,R,y,LINE,0.8);y+=12;
+   wrap('Aviso: este comprobante lo genera un prototipo en prueba. Los valores son un cálculo de referencia entre chofer y patrón; no constituyen recibo legal, factura ni prueba de acuerdo. Verificar siempre contra la planilla o el sistema real antes de usarlo.',W-4,8).forEach(l=>{text(l,L+2,y,8,RED);y+=10});
+  
+   if(y<=PH-44)break;
+  }
  text('Cifras grandes redondeadas al peso; el detalle va con centésimos.',L+W/2,PH-36,7.5,GRAY,{al:'c'});
  text('Taxi Control · prototipo',L,PH-36,8.5,'#777777');
  text('Página 1 de 1',R,PH-36,8.5,'#777777',{al:'r'});
@@ -700,17 +715,18 @@ function genPDF(){
  calc();const r=LAST;const now=new Date();
  const fv=$('fFecha').value;let fecha=fv?dmy(new Date(fv+'T12:00:00')):'';
  const rows=[['Recaudación bruta (reloj)','según ticket del taxímetro'+(conCentavos(r.g)?' ('+fmt(r.g)+')':''),moneyRed(r.g)]];
- const pays=[];
+ const pays=[],gastos=[];
  items.forEach(it=>{const T=TYPES[it.t];
   if(T.kind==='pay'){pays.push([T.name,it.op?'op. nº '+it.op:'',money(it.a)])}
   else if(T.kind==='plus'){rows.push(['+ '+T.name,'patronal '+fmt(it.pat)+' − ticket '+fmt(it.ticket),'+ '+money(it.a),'#2a7f3e'])}
+  else if(T.kind==='gasto'){const det=[it.concepto,fechaCorta(it.fecha)].filter(Boolean).join(' · ');gastos.push([T.name,det,money(it.a)])}
   else{const det=[it.concepto,fechaCorta(it.fecha)].filter(Boolean).join(' · ');rows.push(['− '+T.name,det,'− '+money(it.a),'#b3241c'])}});
  const d={generado:dmy(now)+' · '+String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0'),
   fecha,movil:$('fMovil').value.trim(),chofer:$('fChofer').value.trim(),turno:turno,
   placa:$('fPlaca').value.trim(),ticket:$('fTicket').value.trim(),
-  rows,pays,base:moneyRed(r.base),pay:money(r.pay),entrego:moneyRed(r.entrego),
-  entregoTxt:hoy?`Me quedo con mi parte ya con aportes descontados (${money(r.net)}) y entrego el resto. Efectivo en mano ${money(r.cash)} (recaudación ajustada ${money(r.base)} − tarjeta, vales y Mercado Pago ${money(r.pay)}).`
-   :`Recaudación ajustada ${money(r.base)} − tarjeta, vales y Mercado Pago ${money(r.pay)}. Se entrega completo al patrón.`,
+  rows,pays,gastos,gasto:money(r.gasto),base:moneyRed(r.base),pay:money(r.pay),entrego:moneyRed(r.entrego),
+  entregoTxt:hoy?`Me quedo con mi parte ya con aportes descontados (${money(r.net)}) y entrego el resto. Efectivo en mano ${money(r.cash)} (recaudación ajustada ${money(r.base)} − tarjeta, vales y Mercado Pago ${money(r.pay)}${r.gasto?` − gastos ${money(r.gasto)}`:''}).`
+   :`Recaudación ajustada ${money(r.base)} − tarjeta, vales y Mercado Pago ${money(r.pay)}${r.gasto?` − gastos ${money(r.gasto)}`:''}. Se entrega completo al patrón.`,
   saldoTxt:hoy&&r.saldo>0?`Saldo a favor del chofer: ${money(r.saldo)}. No se guarda ni pasa a mañana: anótelo aparte.`:'',
   tag:hoy?'SE DESCUENTA HOY':'SOLO REFERENCIA',net:moneyRed(r.net),
   netTxt:`${fmt(r.pct)} % de ${money(r.base)} = ${money(r.share)} − aportes ${money(r.apor)} (${fmt(r.ap)} %).`+(hoy?' Los aportes se descontaron hoy.':' Hoy NO se descontó: entrego todo el efectivo.'),
