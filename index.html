@@ -224,12 +224,17 @@ let hoy=false,step=1,turno='Noche';
 function today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 $('fFecha').value=today();
 document.querySelectorAll('#tTurno button').forEach(b=>b.onclick=()=>{turno=b.dataset.t;document.querySelectorAll('#tTurno button').forEach(x=>x.className=x===b?'on':'')});
+function fechaCorta(f){if(!f)return '';const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(f).trim());return m?m[3]+'/'+m[2]+'/'+m[1]:String(f)}
 function render(){
  $('list').innerHTML=items.map((it,i)=>{const T=TYPES[it.t],plus=T.kind==='plus';
-  let sub='';
-  if(it.op)sub=`<small>op. nº ${it.op}</small>`;
-  if(it.t==='fuera')sub=`<small>patronal ${fmt(it.pat)} − ticket ${fmt(it.ticket)}</small>`;
-  const img=it.img?`<img src="${it.img}" alt="foto del ticket">`:'';
+  const partes=[];
+  if(it.concepto)partes.push(it.concepto);
+  if(it.fecha)partes.push(fechaCorta(it.fecha));
+  if(it.op)partes.push('op. nº '+it.op);
+  if(it.t==='fuera')partes.push('patronal '+fmt(it.pat)+' − ticket '+fmt(it.ticket));
+  if(it.img)partes.push('comprobante');
+  const sub=partes.length?`<small>${partes.join(' · ')}</small>`:'';
+  const img=it.img?`<img src="${it.img}" alt="comprobante">`:'';
   return `<div class="item ${plus?'plus':'minus'}">${img}<div>${T.name}${sub}</div><div>${plus?'+':'−'} ${fmt(it.a)}</div><button aria-label="Quitar" data-i="${i}">×</button></div>`}).join('')||'<div class="note">Sin descuentos todavía.</div>';
  document.querySelectorAll('#list button').forEach(b=>b.onclick=()=>{items.splice(+b.dataset.i,1);render()});
  calc();
@@ -281,26 +286,89 @@ $('gal').onchange=$('photo').onchange;
 $('addChips').innerHTML=Object.keys(TYPES).map(k=>`<button class="chip ${TYPES[k].kind==='plus'?'g':''}" data-k="${k}">${TYPES[k].kind==='plus'?'＋ ':''}${TYPES[k].name}</button>`).join('');
 $('addBtn').onclick=()=>{$('addChips').classList.toggle('hide');$('sheet').classList.add('hide')};
 document.querySelectorAll('#addChips .chip').forEach(c=>c.onclick=()=>openSheet(c.dataset.k));
-function openSheet(k){const T=TYPES[k];$('addChips').classList.add('hide');const s=$('sheet');s.classList.remove('hide');
+function openSheet(k){
+ const T=TYPES[k];
+ $('addChips').classList.add('hide');
+ const s=$('sheet');s.classList.remove('hide');
+ s.innerHTML=`<h3>${T.name}</h3>
+  <div class="note">${T.kind==='plus'?'Suma a la recaudación: lo que cobra la patronal menos lo que dice el ticket.':'Resta de la recaudación.'}${T.op?' Pide también el número de operación.':''}</div>
+  <div class="opts">
+   <button class="opt pri" id="dCam"><span class="ic">📷</span><span class="tx"><b>Sacar foto</b><small>Le abre la cámara y lee el comprobante</small></span></button>
+   <button class="opt" id="dGal"><span class="ic">🖼</span><span class="tx"><b>Elegir una foto del teléfono</b><small>Si ya la sacó antes</small></span></button>
+   <button class="opt" id="dMan"><span class="ic">⌨</span><span class="tx"><b>Completar manualmente</b><small>Si no hay papel o prefiere escribirlo</small></span></button>
+  </div>
+  <div class="note">La foto se manda a leer por internet y no se guarda.</div>
+  <div class="row2"><button class="btn cancel" id="sc">Cancelar</button></div>
+  <input type="file" id="dFoto" accept="image/*" capture="environment" hidden>
+  <input type="file" id="dGalF" accept="image/*" hidden>`;
+ $('sc').onclick=()=>s.classList.add('hide');
+ $('dMan').onclick=()=>formDescuento(k,null,null,'');
+ $('dCam').onclick=()=>$('dFoto').click();
+ $('dGal').onclick=()=>$('dGalF').click();
+ $('dFoto').onchange=e=>{const f=e.target.files[0];if(f)leerDescuento(k,f)};
+ $('dGalF').onchange=e=>{const f=e.target.files[0];if(f)leerDescuento(k,f)};
+ s.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function leyendoDescuento(k,url){
+ const s=$('sheet');
+ s.innerHTML=`<h3>${TYPES[k].name}</h3>
+  <div class="photo mini"><img src="${url}" alt="comprobante"></div>
+  <div class="leyendo"><div class="ltxt">Leyendo el comprobante…</div><div class="lbar"><i id="dbar"></i></div></div>`;
+ const bar=$('dbar');let w=8;
+ const t=setInterval(()=>{w=Math.min(90,w+6+Math.random()*14);if(bar)bar.style.width=w+'%'},160);
+ return()=>{clearInterval(t);if(bar)bar.style.width='100%'};
+}
+async function leerDescuento(k,file){
+ const url=URL.createObjectURL(file);
+ const parar=leyendoDescuento(k,url);
+ try{
+  const f=await achicarFoto(file);
+  const j=await llamarLector({modo:'descuento',tipo:k,imagen:f.b64,mime:f.mime});
+  parar();
+  const viejo=!!j&&j.bruto!==undefined&&j.monto===undefined&&j.concepto===undefined&&j.nroOperacion===undefined;
+  formDescuento(k,viejo?null:j,url,viejo?'el lector todavía no está actualizado para leer comprobantes':'');
+ }catch(e){
+  parar();
+  formDescuento(k,null,url,String((e&&e.message)||e));
+ }
+}
+function formDescuento(k,d,img,error){
+ const T=TYPES[k];d=d||{};
+ const s=$('sheet');
+ const montoTxt=d.monto===null||d.monto===undefined?'':(typeof d.monto==='number'?d.monto.toFixed(2).replace('.',','):String(d.monto).replace('.',','));
+ const leido=t=>t?' <i class="tag leido">leído</i>':'';
+ const foto=img?`<div class="photo mini"><img src="${img}" alt="comprobante"></div>`:'';
+ const leyoAlgo=(d.monto!==null&&d.monto!==undefined)||!!d.nroOperacion||!!d.concepto;
+ const aviso=error?`<div class="note" style="color:#b3241c;font-weight:700">No pudimos leer el comprobante: ${error} Cargalo a mano.</div>`
+  :(img?(leyoAlgo?`<div class="note">Lo amarillo lo leyó la app: revisalo. La foto queda como comprobante.</div>`
+   :`<div class="note" style="color:#b3241c;font-weight:700">No pudimos leer el comprobante. Cargalo a mano: la foto queda igual como comprobante.</div>`):'');
+ let campos='';
  if(k==='fuera'){
-  s.innerHTML=`<h3>${T.name}</h3><div class="note">Suma a la recaudación: lo que cobra la patronal menos lo que dice el ticket.</div>
-   <label class="photo mini" id="fBox"><span id="fTxt">📷 Foto del ticket del viaje<br><small>(toque para abrir la cámara)</small></span><input type="file" id="fPhoto" accept="image/*" capture="environment"></label>
-   <div class="sl">Monto del ticket</div><input id="st" inputmode="decimal" placeholder="Monto del ticket" autofocus>
+  campos=`<div class="sl">Monto del ticket${leido(montoTxt)}</div><input id="st" inputmode="decimal" placeholder="Monto del ticket" value="${montoTxt}">
    <div class="sl">Precio patronal</div><input id="sp" inputmode="decimal" placeholder="Precio patronal">
-   <div class="row2"><button class="btn cancel" id="sc">Cancelar</button><button class="btn" id="sk">Agregar</button></div>`;
-  let fImg='';
-  $('fPhoto').onchange=e=>{const f=e.target.files[0];if(!f)return;fImg=URL.createObjectURL(f);const img=document.createElement('img');img.src=fImg;$('fBox').querySelectorAll('img').forEach(x=>x.remove());$('fTxt').textContent='✔ Foto tomada. Toque para cambiar.';$('fBox').appendChild(img)};
-  $('sc').onclick=()=>s.classList.add('hide');
-  $('sk').onclick=()=>{const tk=num($('st').value),pt=num($('sp').value);const a=pt-tk;
+   <div class="note">El precio patronal no está en el ticket: lo escribe el chofer.</div>`;
+ }else{
+  campos=`<div class="sl">Monto${leido(montoTxt)}</div><input id="sa" inputmode="decimal" placeholder="Monto" value="${montoTxt}">`;
+  if(T.op)campos+=`<div class="sl">Nº de operación${leido(d.nroOperacion)}</div><input id="so" inputmode="numeric" placeholder="Nº de operación" value="${d.nroOperacion||''}">`;
+  if(k==='gasto')campos+=`<div class="sl">Concepto${leido(d.concepto)}</div><input id="sc2" placeholder="Gomería, lavadero, etc." value="${d.concepto||''}">`;
+ }
+ s.innerHTML=`<h3>${T.name}</h3>${foto}${aviso}${campos}
+  <div class="row2"><button class="btn cancel" id="sc">Cancelar</button><button class="btn" id="sk">Agregar</button></div>`;
+ $('sc').onclick=()=>s.classList.add('hide');
+ $('sk').onclick=()=>{
+  if(k==='fuera'){
+   const tk=num($('st').value),pt=num($('sp').value),a=pt-tk;
    if(pt<=0){$('sp').style.borderColor='#b3241c';return}
    if(a<0){$('st').style.borderColor='#b3241c';return}
-   items.push({t:'fuera',a,ticket:tk,pat:pt,img:fImg});s.classList.add('hide');render()};
- }else{
-  s.innerHTML=`<h3>${T.name}</h3><div class="note">Resta.${T.op?' Solo monto y número de operación.':''}</div><input id="sa" inputmode="decimal" placeholder="Monto" autofocus>${T.op?'<input id="so" inputmode="numeric" placeholder="Nº de operación">':''}<div class="row2"><button class="btn cancel" id="sc">Cancelar</button><button class="btn" id="sk">Agregar</button></div>`;
-  $('sc').onclick=()=>s.classList.add('hide');
-  $('sk').onclick=()=>{const a=num($('sa').value);if(a<=0){$('sa').style.borderColor='#b3241c';return}items.push({t:k,a,op:T.op?$('so').value.trim():''});s.classList.add('hide');render()};
- }
- s.scrollIntoView({behavior:'smooth',block:'center'})}
+   items.push({t:'fuera',a,ticket:tk,pat:pt,img:img||'',concepto:'',fecha:d.fecha||''});
+  }else{
+   const a=num($('sa').value);if(a<=0){$('sa').style.borderColor='#b3241c';return}
+   items.push({t:k,a,op:T.op&&$('so')?$('so').value.trim():'',concepto:k==='gasto'&&$('sc2')?$('sc2').value.trim():'',fecha:d.fecha||'',img:img||''});
+  }
+  s.classList.add('hide');render();
+ };
+ s.scrollIntoView({behavior:'smooth',block:'center'});
+}
 // toggle
 $('tHoy').onclick=()=>{hoy=true;$('tHoy').className='on';$('tHoy').textContent='✔ Se descuenta hoy';$('tRef').className='';$('tRef').textContent='Solo referencia';calc()};
 $('tRef').onclick=()=>{hoy=false;$('tRef').className='on';$('tRef').textContent='✔ Solo referencia';$('tHoy').className='';$('tHoy').textContent='Se descuenta hoy';calc()};
@@ -373,13 +441,18 @@ function achicarFoto(file){
   img.src=url;
  });
 }
-async function leerTicket(file){
- if(!file)throw new Error('No hay foto para leer');
- const f=await achicarFoto(file);
- const r=await fetch(LECTOR_URL,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({imagen:f.b64,mime:f.mime})});
+async function llamarLector(payload){
+ if(!LECTOR_URL)throw new Error('El lector no está conectado.');
+ const r=await fetch(LECTOR_URL,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
  if(!r.ok)throw new Error('El lector respondió '+r.status);
  let j;try{j=await r.json()}catch(e){throw new Error('El lector no devolvió datos válidos')}
  if(!j.ok)throw new Error(j.error||'El lector devolvió un error');
+ return j;
+}
+async function leerTicket(file){
+ if(!file)throw new Error('No hay foto para leer');
+ const f=await achicarFoto(file);
+ const j=await llamarLector({imagen:f.b64,mime:f.mime});
  const lineas=(j.lineas||[]).slice();
  if(j.placa&&!detectarPlaca(lineas))lineas.push('PLACA '+j.placa);
  return {fecha:j.fecha||'',ticket:limpiarTicket(j.ticket),bruto:j.bruto||'',turno:j.turno||null,lineas:lineas,placa:j.placa||null,cruce:j.cruce||null};
@@ -631,7 +704,7 @@ function genPDF(){
  items.forEach(it=>{const T=TYPES[it.t];
   if(T.kind==='pay'){pays.push([T.name,it.op?'op. nº '+it.op:'',money(it.a)])}
   else if(T.kind==='plus'){rows.push(['+ '+T.name,'patronal '+fmt(it.pat)+' − ticket '+fmt(it.ticket),'+ '+money(it.a),'#2a7f3e'])}
-  else{rows.push(['− '+T.name,'','− '+money(it.a),'#b3241c'])}});
+  else{const det=[it.concepto,fechaCorta(it.fecha)].filter(Boolean).join(' · ');rows.push(['− '+T.name,det,'− '+money(it.a),'#b3241c'])}});
  const d={generado:dmy(now)+' · '+String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0'),
   fecha,movil:$('fMovil').value.trim(),chofer:$('fChofer').value.trim(),turno:turno,
   placa:$('fPlaca').value.trim(),ticket:$('fTicket').value.trim(),
